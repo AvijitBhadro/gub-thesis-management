@@ -6,6 +6,7 @@ import bcrypt from "bcryptjs";
 import { Prisma, PrismaClient } from "../src/generated/prisma/client";
 
 import { readPassword, SetupError } from "./interactive-password";
+import { tursoTarget } from "./turso-target";
 
 const { stdin, stdout } = process;
 
@@ -22,11 +23,13 @@ async function existingAdministrator(prisma: PrismaClient, email: string) {
 }
 
 async function main() {
+  const turso = tursoTarget();
   const url = process.env.DATABASE_URL;
-  if (!url) throw new SetupError("DATABASE_URL is required.");
+  if (!turso && !url) throw new SetupError("DATABASE_URL is required.");
   if (!stdin.isTTY || !stdout.isTTY) throw new SetupError("Run this command in an interactive terminal.");
+  if (turso) console.log(`Administrator provisioning target: ${turso.label}`);
 
-  const prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url }) });
+  const prisma = new PrismaClient({ adapter: turso?.adapter ?? new PrismaBetterSqlite3({ url: url! }) });
   try {
     const prompt = createPrompt({ input: stdin, output: stdout });
     let email: string;

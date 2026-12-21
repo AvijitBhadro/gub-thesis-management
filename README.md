@@ -140,6 +140,7 @@ Replace `<seeded-baseline.db>` with the path to the six-account baseline created
 - Server checks enforce role, account and record scope. Passwords use bcrypt. Session tokens are hashed at rest, and production cookies use Secure, HttpOnly and SameSite=Lax. Use HTTPS for non-local production access.
 - The prototype uses self-reported academic data and one global eligibility policy. It has no university SSO, password reset or sign-in rate limiting. N6 evidence covers a supervised academic demonstration and does not establish production security, accessibility compliance or institutional readiness.
 - Use a single server with persistent writable storage for the SQLite database and its sidecars. Ordinary Vercel Functions use instance-local temporary writable storage, which cannot maintain the shared durable database required by this application. Review native bindings, backups, HTTPS and data handling before considering any hosted use. [Vercel Functions file system support](https://vercel.com/docs/functions/runtimes#file-system-support)
+- For a fictional-data demonstration on Vercel, the application can instead use a Turso (libSQL) cloud database. See [Deploying to Vercel with Turso](docs/DEPLOY-VERCEL.md).
 
 ## Academic attribution and status
 
