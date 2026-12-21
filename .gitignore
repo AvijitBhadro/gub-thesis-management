@@ -1,0 +1,85 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+/N1-TESTER-CONTEXT.md
+/playwright-report/
+/test-results/
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+# personal editor settings
+/.vscode/
+
+# private credentials and local configuration
+/.aws/
+/.ssh/
+/.npmrc
+/.npmrc.local
+/.codex/config.toml
+/.codex/settings.toml
+/local.config.json
+*.dpapi
+*.pem
+*.key
+*.p12
+*.pfx
+
+# private academic references kept outside out/
+/references/private/
+/docs/private/
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
+
+# local databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.db.bak
+*.db.bak.*
+*.db.backup
+*.db.backup.*
+*.sqlite
+*.sqlite-*
+*.sqlite.bak
+*.sqlite.backup
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.bak
+*.sqlite3.backup
+
+# generated prisma client
+/src/generated/
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts

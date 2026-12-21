@@ -1,0 +1,682 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum UserRole {
+  STUDENT
+  FACULTY
+  ADMIN
+}
+
+enum GroupStatus {
+  FORMING
+  COMPLETE
+  DISBANDED
+}
+
+enum GroupMemberRole {
+  LEADER
+  MEMBER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  LEFT
+}
+
+enum TeamInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+// ACCEPTED means the supervisor agreed. It is not final thesis allocation.
+enum ApplicationStatus {
+  PENDING
+  UNDER_REVIEW
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ThesisProposalStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ContinuingParticipationEndReason {
+  TRANSFERRED
+  WITHDRAWN
+  COMPLETED
+}
+
+enum ContinuingThesisEndReason {
+  NO_PARTICIPANTS_AFTER_WITHDRAWAL
+  COMPLETED
+}
+
+enum ThesisStage {
+  A
+  B
+  C
+}
+
+enum ThesisOutcome {
+  PASSED
+  NOT_PASSED
+}
+
+enum ContinuingMembershipChangeStatus {
+  PENDING
+  REJECTED
+  CANCELLED
+  EXECUTED
+}
+
+enum TransferDecisionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TransferApprovalSide {
+  SOURCE
+  DESTINATION
+  BOTH
+}
+
+enum SupervisorReassignmentStatus {
+  PENDING
+  REJECTED
+  CANCELLED
+  EXECUTED
+}
+
+// How a supervisor selects groups. minCgpa applies only to MINIMUM_CGPA.
+enum SelectionMethod {
+  MINIMUM_CGPA
+  INTERVIEW
+  PROPOSAL_REVIEW
+}
+
+// Final thesis/topic allocation, tracked separately from faculty acceptance.
+enum AllocationStatus {
+  NOT_ALLOCATED
+  ALLOCATED
+}
+
+enum AcademicSemester {
+  SPRING
+  SUMMER
+  FALL
+}
+
+enum AcademicPeriodStatus {
+  DRAFT
+  CURRENT
+  ARCHIVED
+}
+
+model AcademicPeriod {
+  id                           String               @id @default(cuid())
+  academicYear                 Int
+  semester                     AcademicSemester
+  status                       AcademicPeriodStatus @default(DRAFT)
+  teamFormationOpensAt         DateTime?
+  teamFormationClosesAt        DateTime?
+  teamReorganizationDeadlineAt DateTime?
+  proposalSubmissionOpensAt    DateTime?
+  proposalSubmissionClosesAt   DateTime?
+  createdAt                    DateTime             @default(now())
+  updatedAt                    DateTime             @updatedAt
+  teams                        ThesisGroup[]
+  proposals                    ThesisProposal[]
+  thesisOutcomes               ThesisSemesterOutcome[]
+  thesisConversations          ThesisConversation[]
+
+  @@unique([academicYear, semester])
+  @@unique([status], map: "AcademicPeriod_one_current", where: raw("\"status\" = 'CURRENT'"))
+}
+
+// Global policy. The migration constrains the table to id = 1.
+model EligibilityPolicy {
+  id                Int     @id
+  minCredits        Int
+  minCreditsEnabled Boolean
+  minCgpa           Float
+  minCgpaEnabled    Boolean
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole
+  isActive     Boolean  @default(true)
+  studentApprovedAt DateTime?
+  sentThesisMessages ThesisMessage[]
+  thesisMessageAudience ThesisMessageAudience[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  student  Student?
+  faculty  Faculty?
+  sessions Session[]
+  initiatedTransfers ContinuingMembershipChange[] @relation("TransferInitiator")
+  resolvedTransfers ContinuingMembershipChange[] @relation("TransferResolver")
+  initiatedReassignments SupervisorReassignmentCase[] @relation("ReassignmentInitiator")
+  cancelledReassignments SupervisorReassignmentCase[] @relation("ReassignmentCanceller")
+  recordedWithdrawals ContinuingThesisWithdrawal[]
+  issuedWithdrawalClearances WithdrawalClearance[]
+}
+
+// Stores only a hash of the browser token, so sessions can be revoked.
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Student {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  studentCode      String   @unique
+  department       String?
+  completedCredits Int?
+  cgpa             Float?
+  phone            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user                  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberships           GroupMember[]
+  sentTeamInvitations     TeamInvitation[] @relation("TeamInviter")
+  receivedTeamInvitations TeamInvitation[] @relation("TeamRecipient")
+  submittedApplications Application[] @relation("ApplicationSubmitter")
+  submittedProposals ThesisProposal[] @relation("ProposalSubmitter")
+  withdrawnProposals ThesisProposal[] @relation("ProposalWithdrawer")
+  proposalParticipation ThesisProposalParticipant[]
+  continuingParticipation ContinuingThesisParticipant[]
+  continuingTransfers ContinuingMembershipChange[]
+  withdrawalClearances WithdrawalClearance[]
+}
+
+model Faculty {
+  id                     String          @id @default(cuid())
+  userId                 String          @unique
+  employeeCode           String          @unique
+  designation            String
+  department             String
+  researchInterests      Json
+  selectionMethod        SelectionMethod @default(MINIMUM_CGPA)
+  minCgpa                Float
+  maxSupervisionCapacity Int
+  revisedTeamLimit       Int?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications    Application[]
+  allocatedGroups ThesisGroup[] @relation("FinalSupervisor")
+  researchCells   ResearchCellFaculty[]
+  preferredProposals ThesisProposal[]
+  startedReviews ThesisProposal[] @relation("ProposalReviewer")
+  academicDecisions ThesisProposal[] @relation("ProposalDecider")
+  continuingSupervision ContinuingThesis[] @relation("CurrentContinuingSupervisor")
+  thesisOutcomes ThesisSemesterOutcome[]
+  initialContinuingSupervision ContinuingThesis[] @relation("InitialContinuingSupervisor")
+  topicRevisions ThesisTopicRevision[]
+  transferDecisions ContinuingTransferDecision[]
+  outgoingReassignments SupervisorReassignmentCase[] @relation("ReassignmentOutgoing")
+  receivingReassignments SupervisorReassignmentCase[] @relation("ReassignmentReceiving")
+  decidedReassignments SupervisorReassignmentCase[] @relation("ReassignmentDecider")
+}
+
+model ResearchCell {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  faculty     ResearchCellFaculty[]
+  proposals   ThesisProposal[]
+}
+
+model ResearchCellFaculty {
+  researchCellId String
+  facultyId      String
+  isHead         Boolean @default(false)
+
+  researchCell ResearchCell @relation(fields: [researchCellId], references: [id], onDelete: Restrict)
+  faculty      Faculty      @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+
+  @@id([researchCellId, facultyId])
+  @@index([facultyId])
+  @@unique([researchCellId], map: "ResearchCellFaculty_one_head", where: raw("\"isHead\" = 1"))
+}
+
+model ThesisGroup {
+  id        String      @id @default(cuid())
+  name      String      @unique
+  status    GroupStatus @default(FORMING)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  academicPeriodId String?
+
+  // Final allocation is a separate step from an ACCEPTED application.
+  allocationStatus   AllocationStatus @default(NOT_ALLOCATED)
+  allocatedFacultyId String?
+  allocatedTopic     String?
+  allocatedAt        DateTime?
+
+  allocatedFaculty Faculty?      @relation("FinalSupervisor", fields: [allocatedFacultyId], references: [id], onDelete: Restrict)
+  members          GroupMember[]
+  applications     Application[]
+  invitations      TeamInvitation[]
+  academicPeriod   AcademicPeriod? @relation(fields: [academicPeriodId], references: [id], onDelete: Restrict)
+  proposals        ThesisProposal[]
+  continuingThesis ContinuingThesis?
+
+  @@index([academicPeriodId])
+  @@index([allocatedFacultyId])
+}
+
+model GroupMember {
+  id        String           @id @default(cuid())
+  groupId   String
+  studentId String
+  role      GroupMemberRole  @default(MEMBER)
+  status    MembershipStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now())
+  leftAt    DateTime?
+
+  group   ThesisGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  student Student     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  proposalParticipation ThesisProposalParticipant[]
+  continuingParticipation ContinuingThesisParticipant?
+  outgoingTransfers ContinuingMembershipChange[] @relation("TransferSourceMembership")
+  proposedLeadership ContinuingMembershipChange[] @relation("TransferReplacementLeader")
+  withdrawalLeadership ContinuingThesisWithdrawal[]
+
+  @@index([studentId, groupId])
+  // A student can have only one ACTIVE membership.
+  @@unique([studentId], map: "GroupMember_one_active_group_per_student", where: raw("status = 'ACTIVE'"))
+  // A group can have only one ACTIVE leader.
+  @@unique([groupId], map: "GroupMember_one_active_leader_per_group", where: raw("role = 'LEADER' AND status = 'ACTIVE'"))
+  @@index([groupId, status])
+}
+
+model TeamInvitation {
+  id          String               @id @default(cuid())
+  groupId     String
+  inviterId   String
+  recipientId String
+  status      TeamInvitationStatus @default(PENDING)
+  createdAt   DateTime             @default(now())
+  resolvedAt  DateTime?
+
+  group     ThesisGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  inviter   Student     @relation("TeamInviter", fields: [inviterId], references: [id], onDelete: Restrict)
+  recipient Student     @relation("TeamRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+
+  @@unique([groupId, recipientId], map: "TeamInvitation_one_pending_per_recipient", where: raw("\"status\" = 'PENDING'"))
+  @@index([groupId, status])
+  @@index([recipientId, status])
+  @@index([inviterId])
+}
+
+model Application {
+  id                String            @id @default(cuid())
+  groupId           String
+  facultyId         String
+  status            ApplicationStatus @default(PENDING)
+  researchInterests String
+  groupSkills       String
+  motivation        String
+  // Optional thesis idea from the group.
+  proposedTopic     String?
+  // Null only for records created before submitter tracking existed.
+  submittedById     String?
+  decisionNote      String?
+  submittedAt       DateTime          @default(now())
+  decidedAt         DateTime?
+  updatedAt         DateTime          @updatedAt
+
+  group       ThesisGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  faculty     Faculty     @relation(fields: [facultyId], references: [id], onDelete: Restrict)
+  submittedBy Student?    @relation("ApplicationSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+
+  // ACCEPTED counts as active, so this also blocks a second accepted supervisor.
+  @@unique([groupId], map: "Application_one_active_per_group", where: raw("status IN ('PENDING', 'UNDER_REVIEW', 'ACCEPTED')"))
+  @@index([groupId, status])
+  @@index([facultyId, status])
+  @@index([submittedById])
+}
+
+model ThesisProposal {
+  id                  String               @id @default(cuid())
+  teamId              String
+  academicPeriodId    String
+  submittedById       String
+  researchCellId      String
+  preferredFacultyId  String
+  title               String
+  problemStatement    String
+  motivation          String
+  submittedAt         DateTime             @default(now())
+  status              ThesisProposalStatus @default(SUBMITTED)
+  withdrawnById       String?
+  withdrawnAt         DateTime?
+  teamName            String
+  semester            AcademicSemester
+  academicYear        Int
+  courseCode          String
+  courseType          String
+  researchCellName    String
+  researchCellCode    String
+  preferredFacultyName String
+  reviewRevision        Int       @default(0)
+  reviewStartedById     String?
+  reviewStartedByName   String?
+  reviewStartedAt       DateTime?
+  decidedById           String?
+  decidedByName         String?
+  decidedAt             DateTime?
+  decisionFeedback      String?
+  consultationConfirmed Boolean   @default(false)
+  alternativeReason     String?
+  alternativeAgreed     Boolean   @default(false)
+  selfConsultationConfirmed Boolean @default(false)
+
+  team             ThesisGroup                  @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  academicPeriod   AcademicPeriod               @relation(fields: [academicPeriodId], references: [id], onDelete: Restrict)
+  submittedBy      Student                      @relation("ProposalSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  researchCell     ResearchCell                 @relation(fields: [researchCellId], references: [id], onDelete: Restrict)
+  preferredFaculty Faculty                      @relation(fields: [preferredFacultyId], references: [id], onDelete: Restrict)
+  withdrawnBy      Student?                     @relation("ProposalWithdrawer", fields: [withdrawnById], references: [id], onDelete: Restrict)
+  participants     ThesisProposalParticipant[]
+  reviewStartedBy  Faculty? @relation("ProposalReviewer", fields: [reviewStartedById], references: [id], onDelete: Restrict)
+  decidedBy        Faculty? @relation("ProposalDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  continuingThesis ContinuingThesis?
+
+  @@unique([teamId], map: "ThesisProposal_one_active_per_team", where: raw("\"status\" IN ('SUBMITTED', 'UNDER_REVIEW', 'APPROVED')"))
+  @@index([teamId, submittedAt])
+  @@index([academicPeriodId, researchCellId, status])
+  @@index([researchCellId, status, submittedAt])
+}
+
+model ContinuingThesis {
+  id             String   @id @default(cuid())
+  proposalId     String   @unique
+  teamId         String   @unique
+  supervisorId   String
+  supervisorName String
+  initialSupervisorId String
+  initialSupervisorName String
+  title          String
+  allocatedAt    DateTime
+  endedAt        DateTime?
+  endReason      ContinuingThesisEndReason?
+  managementRevision Int @default(0)
+
+  proposal   ThesisProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  team       ThesisGroup    @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  supervisor Faculty        @relation("CurrentContinuingSupervisor", fields: [supervisorId], references: [id], onDelete: Restrict)
+  initialSupervisor Faculty @relation("InitialContinuingSupervisor", fields: [initialSupervisorId], references: [id], onDelete: Restrict)
+  participants ContinuingThesisParticipant[]
+  topicRevisions ThesisTopicRevision[]
+  outgoingTransfers ContinuingMembershipChange[] @relation("TransferSourceThesis")
+  incomingTransfers ContinuingMembershipChange[] @relation("TransferDestinationThesis")
+  reassignments SupervisorReassignmentCase[]
+  semesterOutcomes ThesisSemesterOutcome[]
+  conversations ThesisConversation[]
+
+  @@index([supervisorId, endedAt])
+}
+
+model ThesisConversation {
+  id               String @id @default(cuid())
+  thesisId         String
+  academicPeriodId String
+
+  thesis         ContinuingThesis @relation(fields: [thesisId], references: [id], onDelete: Restrict)
+  academicPeriod AcademicPeriod @relation(fields: [academicPeriodId], references: [id], onDelete: Restrict)
+  messages       ThesisMessage[]
+
+  @@unique([thesisId, academicPeriodId])
+}
+
+model ThesisMessage {
+  id             String @id @default(cuid())
+  conversationId String
+  senderId       String
+  senderName     String
+  body           String
+  sentAt         DateTime
+
+  conversation ThesisConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  sender       User @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  audience     ThesisMessageAudience[]
+
+  @@index([conversationId, sentAt, id])
+}
+
+model ThesisMessageAudience {
+  messageId String
+  userId    String
+
+  message ThesisMessage @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  user    User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([messageId, userId])
+  @@index([userId, messageId])
+}
+
+model ThesisSemesterOutcome {
+  id               String @id @default(cuid())
+  thesisId         String
+  academicPeriodId String
+  stage            ThesisStage
+  outcome          ThesisOutcome
+  supervisorId     String
+  supervisorName   String
+  recordedAt       DateTime
+  remarks          String?
+
+  thesis         ContinuingThesis @relation(fields: [thesisId], references: [id], onDelete: Restrict)
+  academicPeriod AcademicPeriod @relation(fields: [academicPeriodId], references: [id], onDelete: Restrict)
+  supervisor     Faculty @relation(fields: [supervisorId], references: [id], onDelete: Restrict)
+
+  @@unique([thesisId, academicPeriodId])
+  @@index([thesisId, recordedAt])
+}
+
+model ContinuingThesisParticipant {
+  id         String   @id @default(cuid())
+  thesisId   String
+  studentId  String
+  membershipId String @unique
+  startedAt  DateTime
+  endedAt    DateTime?
+  endReason  ContinuingParticipationEndReason?
+
+  thesis     ContinuingThesis @relation(fields: [thesisId], references: [id], onDelete: Restrict)
+  student    Student          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  membership GroupMember      @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  outgoingTransfers ContinuingMembershipChange[]
+  withdrawal ContinuingThesisWithdrawal?
+  clearance WithdrawalClearance?
+
+  @@unique([studentId], map: "ContinuingThesisParticipant_one_active", where: raw("\"endedAt\" IS NULL"))
+  @@index([thesisId, endedAt])
+  @@index([studentId, startedAt])
+}
+
+model ThesisTopicRevision {
+  id String @id @default(cuid())
+  thesisId String
+  revision Int
+  title String
+  description String
+  reason String
+  supervisorId String
+  supervisorName String
+  revisedAt DateTime @default(now())
+
+  thesis ContinuingThesis @relation(fields: [thesisId], references: [id], onDelete: Restrict)
+  supervisor Faculty @relation(fields: [supervisorId], references: [id], onDelete: Restrict)
+
+  @@unique([thesisId, revision])
+}
+
+model ContinuingMembershipChange {
+  id String @id @default(cuid())
+  studentId String
+  sourceThesisId String
+  destinationThesisId String
+  sourceMembershipId String
+  sourceParticipationId String
+  replacementLeaderId String?
+  reason String
+  initiatedById String
+  initiatedAt DateTime @default(now())
+  sourceRevision Int
+  destinationRevision Int
+  status ContinuingMembershipChangeStatus @default(PENDING)
+  resolvedById String?
+  resolvedAt DateTime?
+  cancellationReason String?
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  sourceThesis ContinuingThesis @relation("TransferSourceThesis", fields: [sourceThesisId], references: [id], onDelete: Restrict)
+  destinationThesis ContinuingThesis @relation("TransferDestinationThesis", fields: [destinationThesisId], references: [id], onDelete: Restrict)
+  sourceMembership GroupMember @relation("TransferSourceMembership", fields: [sourceMembershipId], references: [id], onDelete: Restrict)
+  sourceParticipation ContinuingThesisParticipant @relation(fields: [sourceParticipationId], references: [id], onDelete: Restrict)
+  replacementLeader GroupMember? @relation("TransferReplacementLeader", fields: [replacementLeaderId], references: [id], onDelete: Restrict)
+  initiatedBy User @relation("TransferInitiator", fields: [initiatedById], references: [id], onDelete: Restrict)
+  resolvedBy User? @relation("TransferResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  decisions ContinuingTransferDecision[]
+
+  @@unique([studentId], map: "ContinuingMembershipChange_one_open", where: raw("\"status\" = 'PENDING'"))
+  @@index([studentId, resolvedAt])
+  @@index([sourceThesisId, status])
+  @@index([destinationThesisId, status])
+}
+
+model ContinuingTransferDecision {
+  id String @id @default(cuid())
+  changeId String
+  supervisorId String
+  side TransferApprovalSide
+  status TransferDecisionStatus @default(PENDING)
+  decidedAt DateTime?
+  feedback String?
+
+  change ContinuingMembershipChange @relation(fields: [changeId], references: [id], onDelete: Restrict)
+  supervisor Faculty @relation(fields: [supervisorId], references: [id], onDelete: Restrict)
+
+  @@unique([changeId, supervisorId])
+  @@unique([changeId, side])
+  @@index([supervisorId, status])
+}
+
+model SupervisorReassignmentCase {
+  id String @id @default(cuid())
+  thesisId String
+  outgoingSupervisorId String
+  outgoingSupervisorName String
+  initiatedById String
+  initiatedAt DateTime @default(now())
+  reason String
+  expectedRevision Int
+  status SupervisorReassignmentStatus @default(PENDING)
+  replacementSupervisorId String?
+  replacementSupervisorName String?
+  decidedById String?
+  decidedByName String?
+  decidedAt DateTime?
+  explanation String?
+  consultationConfirmed Boolean @default(false)
+  cancelledById String?
+  cancelledAt DateTime?
+  cancellationReason String?
+
+  thesis ContinuingThesis @relation(fields: [thesisId], references: [id], onDelete: Restrict)
+  outgoingSupervisor Faculty @relation("ReassignmentOutgoing", fields: [outgoingSupervisorId], references: [id], onDelete: Restrict)
+  replacementSupervisor Faculty? @relation("ReassignmentReceiving", fields: [replacementSupervisorId], references: [id], onDelete: Restrict)
+  decidedBy Faculty? @relation("ReassignmentDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+  initiatedBy User @relation("ReassignmentInitiator", fields: [initiatedById], references: [id], onDelete: Restrict)
+  cancelledBy User? @relation("ReassignmentCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+
+  @@unique([thesisId], map: "SupervisorReassignmentCase_one_open", where: raw("\"status\" = 'PENDING'"))
+  @@index([thesisId, decidedAt])
+  @@index([status, initiatedAt])
+}
+
+model ContinuingThesisWithdrawal {
+  participationId String @id
+  administratorId String
+  reason String
+  consultationConfirmed Boolean
+  recordedAt DateTime
+  replacementLeaderId String?
+
+  participation ContinuingThesisParticipant @relation(fields: [participationId], references: [id], onDelete: Restrict)
+  administrator User @relation(fields: [administratorId], references: [id], onDelete: Restrict)
+  replacementLeader GroupMember? @relation(fields: [replacementLeaderId], references: [id], onDelete: Restrict)
+}
+
+model WithdrawalClearance {
+  id String @id @default(cuid())
+  studentId String
+  qualifyingParticipationId String @unique
+  administratorId String
+  reason String
+  clearedAt DateTime @default(now())
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  qualifyingParticipation ContinuingThesisParticipant @relation(fields: [qualifyingParticipationId], references: [id], onDelete: Restrict)
+  administrator User @relation(fields: [administratorId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, clearedAt])
+}
+
+model ThesisProposalParticipant {
+  proposalId   String
+  studentId    String
+  membershipId String
+  role         GroupMemberRole
+  name         String
+  studentCode  String
+  email        String
+  phone        String?
+  releasedAt   DateTime?
+
+  proposal   ThesisProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  student    Student        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  membership GroupMember    @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+
+  @@id([proposalId, studentId])
+  @@unique([studentId], map: "ThesisProposalParticipant_one_unreleased", where: raw("\"releasedAt\" IS NULL"))
+  @@index([studentId])
+}
