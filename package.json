@@ -18,6 +18,8 @@
     "db:turso:status": "node prisma/turso-migrate.mjs",
     "db:turso:migrate": "node prisma/turso-migrate.mjs --apply",
     "db:turso:import": "node prisma/turso-import.mjs",
+    "db:turso:accounts": "tsx prisma/turso-password.ts --list",
+    "db:turso:password": "tsx prisma/turso-password.ts",
     "db:studio": "prisma studio",
     "typecheck": "next typegen && tsc --noEmit"
   },
