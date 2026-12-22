@@ -46,7 +46,9 @@ console.log(`Target (Turso): ${target}\n`);
 // 1. Both databases must have exactly the same tables and indexes.
 const schemaSql = `SELECT type, name, sql FROM sqlite_master
   WHERE type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type, name`;
-const keep = rows => rows.filter(r => !INTERNAL.test(r.name)).map(r => `${r.type} ${r.name}: ${r.sql}`);
+// Whitespace and line endings (Windows CRLF vs LF checkouts) carry no meaning in a definition.
+const keep = rows => rows.filter(r => !INTERNAL.test(r.name))
+  .map(r => `${r.type} ${r.name}: ${String(r.sql).replace(/\s+/g, " ").trim()}`);
 const srcSchema = keep(src.prepare(schemaSql).all());
 const dstSchema = keep((await dst.execute(schemaSql)).rows);
 if (!dstSchema.length) fail("The Turso database has no tables yet. Run npm run db:turso:migrate first.");
@@ -57,6 +59,14 @@ if (onlySrc.length || onlyDst.length) {
     "older or newer set of migrations.\n" +
     (onlySrc.length ? `  Only in local file: ${onlySrc.join(", ")}\n` : "") +
     (onlyDst.length ? `  Only in Turso:      ${onlyDst.join(", ")}` : ""));
+}
+
+// Stricter second check: every table's columns must match exactly.
+for (const t of src.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).pluck().all().filter(n => !INTERNAL.test(n))) {
+  const shape = rows => JSON.stringify(rows.map(c => [c.name, String(c.type).toUpperCase(), Number(c.notnull), Number(c.pk)]));
+  const a = shape(src.prepare(`PRAGMA table_info("${t}")`).all());
+  const b = shape((await dst.execute(`PRAGMA table_info("${t}")`)).rows);
+  if (a !== b) fail(`Table ${t} has different columns in the local file and in Turso.`);
 }
 
 // 2. Order tables so parents come before the rows that point to them.
