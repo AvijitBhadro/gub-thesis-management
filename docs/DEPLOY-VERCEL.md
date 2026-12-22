@@ -63,6 +63,21 @@ Use a new, strong password for the cloud Administrator, not one used locally. If
 
 The `setup-*-demo.mjs` fixtures write to local SQLite files only. Prepare cloud demonstration data through the application itself: Research Cells, Head appointments, an academic period with suitable Asia/Dhaka windows, and fictional student registrations.
 
+### Optional: copy an existing local database instead
+
+To put an existing local SQLite database online, run this after `db:turso:migrate`, with the Turso variables set as above. Stop the local app first.
+
+```powershell
+npm.cmd run db:turso:import -- ..\gub-thesis-management\prisma\YOUR-FILE.db             # check only
+npm.cmd run db:turso:import -- ..\gub-thesis-management\prisma\YOUR-FILE.db --replace   # type REPLACE
+```
+
+- It **replaces** everything in the Turso database, including any accounts made with `db:create-admin`.
+- It runs as one transaction: if any row fails, Turso is left unchanged. Afterwards it compares every table with the local file.
+- It refuses if the local file is on a different migration version, or if Turso has no schema yet.
+- Accounts keep their local passwords. Login sessions are not copied.
+- Only copy data about real people with their consent; the live site is on the public internet.
+
 ## 4. Import the project into Vercel
 
 1. Open vercel.com/new and choose **Import Git Repository**.
