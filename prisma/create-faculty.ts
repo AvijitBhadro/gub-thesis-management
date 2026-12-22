@@ -9,17 +9,24 @@ import { Prisma, PrismaClient } from "../src/generated/prisma/client";
 import { MAX_PASSWORD_BYTES, normalizeEmail } from "../src/config/auth";
 import { institutionalFields, OrganizationError } from "../src/lib/research-cells/validation";
 import { readPassword, SetupError } from "./interactive-password";
+import { tursoTarget } from "./turso-target";
 
 async function main() {
   const { stdin, stdout } = process;
   if (!stdin.isTTY || !stdout.isTTY) throw new SetupError("Run this command in an interactive terminal.");
-  const url = process.env.DATABASE_URL;
-  if (!url?.startsWith("file:") || !url.slice(5) || /[?#%\r\n]/.test(url)) {
-    throw new SetupError("DATABASE_URL must identify an existing local SQLite file.");
+  const turso = tursoTarget();
+  let path = "";
+  if (turso) {
+    console.log(`Faculty provisioning target: ${turso.label}`);
+  } else {
+    const url = process.env.DATABASE_URL;
+    if (!url?.startsWith("file:") || !url.slice(5) || /[?#%\r\n]/.test(url)) {
+      throw new SetupError("DATABASE_URL must identify an existing local SQLite file.");
+    }
+    path = realpathSync(resolve(url.slice(5)));
+    if (!statSync(path).isFile()) throw new SetupError("The database target must be a file.");
+    console.log(`Faculty provisioning target: ${path}`);
   }
-  const path = realpathSync(resolve(url.slice(5)));
-  if (!statSync(path).isFile()) throw new SetupError("The database target must be a file.");
-  console.log(`Faculty provisioning target: ${path}`);
   const prompt = createInterface({ input: stdin, output: stdout });
   let email: string;
   let fields: ReturnType<typeof institutionalFields>;
@@ -51,7 +58,9 @@ async function main() {
   if (password !== await readPassword("Confirm password: ")) throw new SetupError("Passwords do not match.");
   const passwordHash = await bcrypt.hash(password, 12);
   const { name, ...profile } = fields;
-  const prisma = new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: `file:${path.replaceAll("\\", "/")}` }) });
+  const prisma = new PrismaClient({
+    adapter: turso?.adapter ?? new PrismaBetterSqlite3({ url: `file:${path.replaceAll("\\", "/")}` }),
+  });
   try {
     await prisma.$transaction(async tx => {
       const accounts = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "User" WHERE lower(trim(email)) = ${email}`;
