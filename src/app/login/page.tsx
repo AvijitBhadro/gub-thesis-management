@@ -10,12 +10,6 @@ import gubLogo from "../../../public/gub-logo.png";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-// What the system takes off people's hands, in the order a thesis meets it.
-const SOLVES = [
-  "Eligibility and team size are checked for you",
-  "Proposals reach the right Research Cell Head, with feedback kept",
-  "Supervisor capacity and stage results stay in one record",
-];
 
 async function RedirectIfSignedIn() {
   const user = await getCurrentUser();
@@ -46,15 +40,6 @@ export default function LoginPage() {
           <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted lg:text-base">
             For students, faculty supervisors and administrators to manage thesis teams, supervision and academic progress.
           </p>
-
-          <ul className="mt-10 hidden space-y-3 border-t border-border pt-8 text-sm leading-snug text-foreground/80 lg:block">
-            {SOLVES.map(item => (
-              <li key={item} className="flex gap-3">
-                <span aria-hidden className="mt-[0.4rem] size-1.5 shrink-0 rounded-full bg-brand" />
-                {item}
-              </li>
-            ))}
-          </ul>
         </div>
       </section>
 
