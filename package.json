@@ -21,6 +21,7 @@
     "db:turso:accounts": "tsx prisma/turso-password.ts --list",
     "db:turso:password": "tsx prisma/turso-password.ts",
     "db:turso:faculty-emails": "tsx prisma/turso-faculty-emails.ts",
+    "db:turso:add-students": "tsx prisma/turso-add-students.ts",
     "db:studio": "prisma studio",
     "typecheck": "next typegen && tsc --noEmit"
   },
