@@ -24,25 +24,25 @@ export default function LoginPage() {
         <RedirectIfSignedIn />
       </Suspense>
 
-      <div className="grid w-full max-w-[60rem] items-center gap-10 lg:grid-cols-[1fr_24rem] lg:gap-20">
-        <section className="max-w-md">
+      <div className="grid w-full max-w-[66rem] items-center gap-10 lg:grid-cols-[1fr_24rem] lg:gap-20">
+        <section className="max-w-xl">
           <Image
             src={gubLogo}
             alt="Green University of Bangladesh"
-            className="h-auto w-44 lg:w-52"
-            sizes="(min-width: 1024px) 208px, 176px"
+            className="h-auto w-56 sm:w-64 lg:w-80"
+            sizes="(min-width: 1024px) 320px, (min-width: 640px) 256px, 224px"
             loading="eager"
             fetchPriority="high"
           />
-          <h1 className="mt-8 text-2xl leading-tight font-semibold tracking-tight text-foreground lg:text-[1.75rem]">
+          <h1 className="mt-8 text-[1.75rem] leading-tight font-semibold tracking-tight text-foreground sm:text-[2rem] lg:mt-10 lg:text-[2.5rem]">
             Thesis Management System
           </h1>
-          <p className="mt-3 text-[0.9375rem] leading-relaxed text-muted lg:text-base">
+          <p className="mt-3 text-base leading-relaxed text-muted lg:mt-4 lg:text-lg">
             For students, faculty supervisors and administrators to manage thesis teams, supervision and academic progress.
           </p>
         </section>
 
-        <section className="w-full rounded-panel border border-border bg-background p-6 sm:p-8">
+        <section className="w-full max-w-md rounded-panel border border-border bg-background p-6 sm:p-8">
           <h2 className="text-xl leading-tight font-semibold tracking-tight">Sign in</h2>
           <p className="mt-1.5 mb-6 text-sm text-muted">Access your thesis management account.</p>
           <LoginForm />
