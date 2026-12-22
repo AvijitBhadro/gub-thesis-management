@@ -2,6 +2,9 @@
 //
 //   npm run db:turso:faculty-emails -- --export     writes out/faculty-emails.csv with a suggested
 //                                                   address for every teacher; edit the new_email column
+//   npm run db:turso:faculty-emails -- --export --guess-rest
+//                                                   also suggests firstname@cse.green.edu.bd (marked GUESS)
+//                                                   for teachers without a known address
 //   npm run db:turso:faculty-emails -- --apply      checks the edited file and applies it after you
 //                                                   type CHANGE
 //
@@ -60,11 +63,16 @@ function editDistance(a: string, b: string) {
 const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && editDistance(a, b) <= (a.length >= 6 ? 2 : 1));
 // exact: every word of the shorter name appears as-is in the longer one (a single word needs 4+ letters).
 // fuzzy: the same with spelling tolerance (a single word then needs 6+ letters).
-function namesMatch(known: string[], actual: string[], fuzzy: boolean) {
+// loose (last resort, named entries only): similar spellings such as Razzaque/Razzak also count.
+const looseWord = (a: string, b: string) => sameWord(a, b) ||
+  (Math.min(a.length, b.length) >= 4 && (a.slice(0, 5) === b.slice(0, 5) || 1 - editDistance(a, b) / Math.max(a.length, b.length) >= 0.6));
+function namesMatch(known: string[], actual: string[], level: 0 | 1 | 2) {
   const [short, long] = known.length <= actual.length ? [known, actual] : [actual, known];
-  if (short.length === 0 || (short.length === 1 && short[0].length < (fuzzy ? 6 : 4))) return false;
-  return short.every(w => long.some(x => (fuzzy ? sameWord(w, x) : w === x)));
+  if (short.length === 0 || (short.length === 1 && short[0].length < (level ? 6 : 4))) return false;
+  const same = [(a: string, b: string) => a === b, sameWord, looseWord][level];
+  return short.every(w => long.some(x => same(w, x)));
 }
+const GENERIC = new Set(["syed", "sheikh", "abu", "abdul", "abdur", "abdullah", "al", "umme", "mst", "kazi"]);
 
 function nameWords(name: string) {
   return name.toLowerCase().replace(/[^a-z\s-]/g, " ").split(/[\s-]+/).filter(w => w && !TITLES.has(w));
@@ -99,25 +107,46 @@ async function main() {
       for (const e of [...entries.filter(e => e.name), ...entries.filter(e => !e.name)]) {
         if (taken.has(e.email)) continue;
         const key = e.name ? nameWords(e.name) : e.email.split("@")[0].split(/[._-]+/).filter(w => w.length >= 4);
-        const find = (fuzzy: boolean) => faculty.filter((_, i) => namesMatch(key, words[i], fuzzy) && !chosen.has(faculty[i].id));
-        let hits = find(false);
-        if (hits.length === 0) hits = find(true);
+        const find = (level: 0 | 1 | 2) => faculty.filter((_, i) => namesMatch(key, words[i], level) && !chosen.has(faculty[i].id));
+        let hits = find(0);
+        let level = 0;
+        if (hits.length === 0) { hits = find(1); level = 1; }
+        if (hits.length === 0 && e.name) { hits = find(2); level = 2; }
         if (hits.length !== 1) {
           unmatched.push(`${e.name || "(no name)"} <${e.email}>${hits.length > 1 ? " - matches several teachers" : ""}`);
           continue;
         }
-        chosen.set(hits[0].id, { email: e.email, why: e.name ? `matched name "${e.name}"` : `matched address ${e.email.split("@")[0]}` });
+        const how = level === 2 ? "closest name" : "matched name";
+        chosen.set(hits[0].id, { email: e.email, why: e.name ? `${how} "${e.name}"` : `matched address ${e.email.split("@")[0]}` });
         taken.add(e.email);
+      }
+      // Optional guesses for everyone else: firstname@, or firstname_lastname@ where that would clash.
+      const guesses = new Map<string, string>();
+      if (args.includes("--guess-rest")) {
+        const used = new Set([...taken, ...(await db.execute(`SELECT lower(email) AS e FROM "User"`)).rows.map(r => String(r.e))]);
+        const rest = faculty.map((f, i) => ({ f, w: words[i].filter(x => !GENERIC.has(x)) }))
+          .filter(x => !chosen.has(x.f.id) && x.w.length);
+        const firstCount = new Map<string, number>();
+        for (const x of rest) firstCount.set(x.w[0], (firstCount.get(x.w[0]) ?? 0) + 1);
+        for (const x of rest) {
+          const first = x.w[0];
+          const options = [first, `${first}_${x.w.at(-1)}`, x.w.join("_")].filter((v, i, a) => a.indexOf(v) === i);
+          const pick = options.find((o, i) => (i > 0 || (firstCount.get(first) ?? 0) === 1) && !used.has(`${o}@${DOMAIN}`));
+          if (pick) { guesses.set(x.f.id, `${pick}@${DOMAIN}`); used.add(`${pick}@${DOMAIN}`); }
+        }
       }
       const lines = ["code,name,current_email,new_email,note"];
       for (const f of faculty) {
         const c = chosen.get(f.id);
-        lines.push([f.code, f.name, f.email, c?.email ?? "", c ? `CHECK: ${c.why}` : "no known address - unchanged"]
-          .map(csvField).join(","));
+        const g = guesses.get(f.id);
+        const note = c ? `CHECK: ${c.why}` : g ? "GUESS from name - verify or clear" : "no known address - unchanged";
+        lines.push([f.code, f.name, f.email, c?.email ?? g ?? "", note].map(csvField).join(","));
       }
       mkdirSync("out", { recursive: true });
       writeFileSync(FILE, lines.join("\n") + "\n");
-      console.log(`Matched ${chosen.size} of ${faculty.length} teachers to a known address; the rest stay unchanged.`);
+      console.log(`Matched ${chosen.size} of ${faculty.length} teachers to a known address.`);
+      console.log(guesses.size ? `Guessed an address for ${guesses.size} more (marked GUESS in the file).`
+        : "The rest stay unchanged.");
       if (unmatched.length) console.log(`Not used (no single clear match):\n  ${unmatched.join("\n  ")}`);
       console.log(`\nWrote ${FILE}. Open it in VS Code, check every filled new_email, save, then run with --apply.`);
       return;
