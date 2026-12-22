@@ -21,9 +21,10 @@ class SerializedPrismaLibSql extends PrismaLibSql {
 }
 
 function createAdapter() {
-  const tursoUrl = process.env.TURSO_DATABASE_URL;
+  // Trim: values pasted into a dashboard often carry an invisible trailing space or newline.
+  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
   if (tursoUrl) {
-    return new SerializedPrismaLibSql({ url: tursoUrl, authToken: process.env.TURSO_AUTH_TOKEN });
+    return new SerializedPrismaLibSql({ url: tursoUrl, authToken: process.env.TURSO_AUTH_TOKEN?.trim() });
   }
   // A local file database cannot persist on Vercel, so fail loudly instead of losing writes.
   if (process.env.VERCEL) throw new Error("TURSO_DATABASE_URL is not set for this Vercel deployment.");

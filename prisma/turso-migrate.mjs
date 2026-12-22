@@ -22,14 +22,15 @@ function fail(message) {
   process.exit(1);
 }
 
-const url = process.env.TURSO_DATABASE_URL;
+const url = process.env.TURSO_DATABASE_URL?.trim();
+const authToken = process.env.TURSO_AUTH_TOKEN?.trim();
 if (!url) fail("TURSO_DATABASE_URL is not set. Add it to your local .env (never commit it).");
-if (!url.startsWith("file:") && !process.env.TURSO_AUTH_TOKEN) fail("TURSO_AUTH_TOKEN is not set.");
+if (!url.startsWith("file:") && !authToken) fail("TURSO_AUTH_TOKEN is not set.");
 
 const target = url.startsWith("file:") ? url : `${new URL(url).protocol}//${new URL(url).host}`;
 console.log(`Target: ${target}`);
 
-const db = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+const db = createClient({ url, authToken });
 
 const files = readdirSync(MIGRATIONS)
   .filter(name => statSync(join(MIGRATIONS, name)).isDirectory())
